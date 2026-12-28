@@ -460,8 +460,11 @@ bool sd2files::find(const std::string &name, Found &out) {
         for (std::uint32_t k = 0; k <= want.size() && same; ++k)
             same = std::toupper(ld8(text + k)) == std::toupper(k < want.size() ? static_cast<unsigned char>(want[k]) : 0);
         if (!same) continue;
-        out = {ld32(at + 8u), ld32(at + 32u), {}};
-        if (const DiscFile *f = file_at(out.lba)) out.path = f->path;
+        out = {ld32(at + 8u), ld32(at + 32u), {}, 0};
+        if (const DiscFile *f = file_at(out.lba)) {
+            out.path = f->path;
+            out.start = f->start;
+        }
         return true;
     }
     return false;

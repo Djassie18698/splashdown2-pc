@@ -70,6 +70,13 @@ struct Source {
         if (!f.path.empty()) file = os::open(f.path, "rb");
         return file || disc::is_open();
     }
+    bool seek(std::uint64_t to) {  // past 2 GB too: `file` can be the whole disc image
+#ifdef _WIN32
+        return _fseeki64(file, static_cast<long long>(to), SEEK_SET) == 0;
+#else
+        return fseeko(file, static_cast<off_t>(to), SEEK_SET) == 0;
+#endif
+    }
     // The bytes from `at` on, `want` of them or what the file has left; nothing when they cannot be read.
     const std::uint8_t *bytes(std::uint32_t at, std::uint32_t want, std::uint32_t &got) {
         got = at < where.size ? std::min(want, where.size - at) : 0;
@@ -80,7 +87,7 @@ struct Source {
             const std::uint32_t sectors = (size + disc::kSector - 1) / disc::kSector;
             block.assign(std::size_t{sectors} * disc::kSector, 0);
             block_at = from;
-            const bool ok = file ? std::fseek(file, static_cast<long>(from), SEEK_SET) == 0 && std::fread(block.data(), 1, size, file) == size
+            const bool ok = file ? seek(where.start + from) && std::fread(block.data(), 1, size, file) == size
                                  : disc::read(where.lba + from / disc::kSector, sectors, block.data());
             if (!ok) {
                 std::fprintf(stderr, "[film] %s cannot be read at byte %u\n", file ? where.path.c_str() : "the disc image", from);
@@ -304,7 +311,7 @@ bool open_film(const std::string &name) {
     g_film.open = true;
     g_film.name = name;
     std::fprintf(stderr, "[film] frame %llu: %s, %u bytes, from %s\n", static_cast<unsigned long long>(frames_run()), name.c_str(), where.size,
-                 g_film.source.file ? "the folder" : "the disc image");
+                 g_film.source.file && !where.start ? "the folder" : "the disc image");
     return true;
 }
 
