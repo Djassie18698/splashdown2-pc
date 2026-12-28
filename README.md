@@ -39,21 +39,23 @@ The numbers come from [`port/splashdown2/progress.json`](port/splashdown2/progre
 
 ## What works today
 
-- Boot, intro films, menus and arcade races, at 60 fps in a window at three times the PS2's resolution, 16:9.
+- The whole game: Arcade, Career, Training, Versus in split screen, at 60 fps, 16:9, at three times the PS2's resolution by default and up to 6x (above 4K).
+- Button prompts follow the connected controller: A/B/X/Y with an Xbox pad, the PlayStation symbols otherwise.
+- Texture packs: PNGs in the `textures` folder of the game's data replace the game's textures ([docs/texture_packs.md](docs/texture_packs.md) tells how to make one from your own disc). No pack is included.
 - Sound, films, file loading, controller input and saving all run as PC code; the PS2's second processor has nothing left to do.
 - Two renderers: the Direct3D 11 one written for this game (`PS2_GS=native`) and PCSX2's (`PS2_GS=pcsx2`) as a fallback.
 
 ## What does not
 
 - The 53 vertex program modules are PC code that runs on the processor, not GPU shaders. 16 of them never started in any scene tried and are only checked with made-up input.
-- Nobody has played the port through by hand yet. Scripted runs cover every Arcade course, Training, the start of Career and Versus; later Career races and the ending are unchecked.
+- Nobody has played the port through by hand yet. Scripted runs cover every Arcade course, Training, Career to the credits and Versus; see the table for what they leave out.
 - Windows only so far. Only the US disc (SLUS-20686) is supported.
 
 ## Installing it with RecompLauncher
 
 The release download works with [RecompLauncher](https://recomplauncher.com): pick your own disc image of the USA version
 (SLUS-20686, `.iso` or `.chd`), press Set Up, then Play. The setup checks the image and keeps it with the game, which takes
-seconds and, on the same drive, no extra space. The resolution, the window and the renderer can be set on the game's page. Saves,
+seconds and, on the same drive, no extra space. The resolution, the window, the button prompts, the texture filtering and the renderer can be set on the game's page. Saves,
 `keys.ini`, logs and caches are in the data folder the launcher gives the game.
 
 Without the launcher: unpack the zip, drop your disc image onto `Splashdown.exe`, and start `Splashdown.exe` from then on; saves and
@@ -83,7 +85,7 @@ The game keeps reading films and music from your disc image, so keep the ISO whe
 `games/splashdown2`). Saves are plain files in `games/splashdown2/saves`.
 
 The game-specific code is in [`port/splashdown2/`](port/splashdown2). The switch `PS2_NATIVE` turns the native parts
-on and off by group (`files`, `pad`, `sound`, `card`, `film`); `PS2_GS=pcsx2` picks the other renderer and `PS2_SCALE=2..4`
+on and off by group (`files`, `pad`, `sound`, `card`, `film`); `PS2_GS=pcsx2` picks the other renderer and `PS2_SCALE=1..6`
 the resolution. More about the tool underneath: [README-ps2-native-recomp.md](README-ps2-native-recomp.md).
 
 ## Credits and licence
