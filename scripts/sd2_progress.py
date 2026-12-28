@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the progress bar of the Splashdown port and fills the table in the README.
+"""Draws the progress bar of the Splashdown port and fills the list in the README.
 
 Reads port/splashdown2/progress.json, writes assets/sd2-progress.svg and replaces the text between
 <!-- progress:start --> and <!-- progress:end --> in README.md. The total is the plain average of the parts."""
@@ -42,9 +42,9 @@ def bar(p):
     n = round(p / 10)
     return "█" * n + "░" * (10 - n)
 
-rows = ["| Part | Done | | Where it stands |", "|---|---:|---|---|"]
-rows += [f'| {p["name"]} | {p["percent"]}% | `{bar(p["percent"])}` | {p["state"]} |' for p in parts]
-rows.append(f"| **Total** | **{total}%** | `{bar(total)}` | Plain average of the rows above. |")
+# A list, not a table: a table with the long texts gets columns one letter wide on a narrow page.
+rows = [f"**Total: {total}%** `{bar(total)}` (plain average of the parts below)", ""]
+rows += [f'- **{p["name"]}: {p["percent"]}%** `{bar(p["percent"])}`<br>{p["state"]}' for p in parts]
 readme = root / "README.md"
 text = readme.read_text(encoding="utf-8")
 text = re.sub(r"(<!-- progress:start -->).*?(<!-- progress:end -->)", lambda m: m.group(1) + "\n" + "\n".join(rows) + "\n" + m.group(2), text, flags=re.S)

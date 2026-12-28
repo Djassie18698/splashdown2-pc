@@ -19,23 +19,22 @@ ones.
 ## Where each part stands
 
 <!-- progress:start -->
-| Part | Done | | Where it stands |
-|---|---:|---|---|
-| Game code | 100% | `██████████` | The main processor's code is translated to C++ and compiled for x86-64. Nothing is interpreted. |
-| File loading | 100% | `██████████` | Game data loads from a plain folder through PC code (1506 reads in a boot-to-race run). |
-| Controller | 100% | `██████████` | PC code answers the game's pad calls. Rumble only tried with a virtual controller. |
-| Saving | 100% | `██████████` | Saves are plain files in a folder. Format, save, overwrite and reload tested. Old memory card files can be imported. |
-| Second processor (IOP) | 100% | `██████████` | None of the game's six PS2 modules are loaded. The emulated IOP runs 0 cycles of module code; it only passes sound output on. |
-| Sound | 99% | `██████████` | Own sound engine with the chip's echo. Fed the same commands at the same times as the game's own driver, it gives the same samples in nine recorded scenes (races, crashes, pause, results, menus). Played live, a volume ramp can land about a millisecond early or late. The game itself never makes the echo audible (a bug on the disc reads its strength as 0, and the port keeps that). Nobody has listened to it yet. |
-| Renderer | 98% | `██████████` | Direct3D 11 renderer made for this game, 1x to 6x resolution (PS2_SCALE=auto measures the card), 60 fps. At 1x, 75 of 78 captures over all kinds of scenes match the exact software renderer byte for byte on an NVIDIA card and an integrated AMD chip; the other three differ by 1 to 9 pixels in a helper buffer. At 2x to 4x no pixel inside the picture differs. No vendor-specific driver calls; a lost graphics device is recovered. It still takes PS2-style draw commands. The integrated AMD chip tried reaches 56 to 60 fps at 1x on most courses and 45 to 52 on three. Intel cards are untested. |
-| Vertex programs (VU1) | 95% | `██████████` | All 53 of the game's modules run as PC code (C++ with AVX2); in 176 saved scenes no program start fell back to translated code. 0 differences against the PS2 code in about 150 million compared calls over boot, menus, 47 race starts, Versus, Training and the Warehouse, and in whole 3-lap races. 16 of the modules never started in the game and are only checked with made-up input. They run on the processor, not as GPU shaders. |
-| Films | 99% | `██████████` | Own film player: every picture of all 18 films matches the game's player, started from their real places in the game (boot, attract, Options > Videos, Credits, the winner's films), and the sound matches except about a hundred samples at the end of two films. Skipping and film end leave the game in the same state. Not yet watched by a person. |
-| Played and checked | 80% | `████████░░` | By scripted runs: all 28 training lessons passed, a World Rookie career raced honestly against rivals that really race (2nd overall, pieced together over save states), 6 honest single-race wins on four courses, all six careers to their final standings, ending film and credits with the rivals held still by a test switch, 100% unlocked with the game's own cheat code and all 12 racers' films, timed freestyle, time trial, stunt practice, Versus race and freestyle to results, all 12 racers, 6 suits and every watercraft, every option, saves in every failure case, and one hour without a restart at 59.2 fps with no gap in the sound. No crash or hang. Not done: a career won 1st overall without the test switch, honest wins on the other 15 courses, and nobody has played it by hand yet, with a real controller and speakers. |
-| **Total** | **97%** | `██████████` | Plain average of the rows above. |
+**Total: 97%** `██████████` (plain average of the parts below)
+
+- **Game code: 100%** `██████████`<br>The main processor's code is translated to C++ and compiled for x86-64. Nothing is interpreted.
+- **File loading: 100%** `██████████`<br>Game data loads from a plain folder through PC code (1506 reads in a boot-to-race run).
+- **Controller: 100%** `██████████`<br>PC code answers the game's pad calls. Rumble only tried with a virtual controller.
+- **Saving: 100%** `██████████`<br>Saves are plain files in a folder. Format, save, overwrite and reload tested. Old memory card files can be imported.
+- **Second processor (IOP): 100%** `██████████`<br>None of the game's six PS2 modules are loaded. The emulated IOP runs 0 cycles of module code; it only passes sound output on.
+- **Sound: 99%** `██████████`<br>Own sound engine with the chip's echo. Fed the same commands at the same times as the game's own driver, it gives the same samples in nine recorded scenes (races, crashes, pause, results, menus). Played live, a volume ramp can land about a millisecond early or late. The game itself never makes the echo audible (a bug on the disc reads its strength as 0, and the port keeps that). Nobody has listened to it yet.
+- **Renderer: 98%** `██████████`<br>Direct3D 11 renderer made for this game, 1x to 4x resolution (PS2_SCALE=auto measures the card), 60 fps. At 1x, 75 of 78 captures over all kinds of scenes match the exact software renderer byte for byte on an NVIDIA card and an integrated AMD chip; the other three differ by 1 to 9 pixels in a helper buffer. At 2x to 4x no pixel inside the picture differs. No vendor-specific driver calls; a lost graphics device is recovered. It still takes PS2-style draw commands. The integrated AMD chip tried reaches 56 to 60 fps at 1x on most courses and 45 to 52 on three. Intel cards are untested.
+- **Vertex programs (VU1): 95%** `██████████`<br>All 53 of the game's modules run as PC code (C++ with AVX2); in 176 saved scenes no program start fell back to translated code. 0 differences against the PS2 code in about 150 million compared calls over boot, menus, 47 race starts, Versus, Training and the Warehouse, and in whole 3-lap races. 16 of the modules never started in the game and are only checked with made-up input. They run on the processor, not as GPU shaders.
+- **Films: 99%** `██████████`<br>Own film player: every picture of all 18 films matches the game's player, started from their real places in the game (boot, attract, Options > Videos, Credits, the winner's films), and the sound matches except about a hundred samples at the end of two films. Skipping and film end leave the game in the same state. Not yet watched by a person.
+- **Played and checked: 80%** `████████░░`<br>By scripted runs: all 28 training lessons passed, a World Rookie career raced honestly against rivals that really race (2nd overall, pieced together over save states), 6 honest single-race wins on four courses, all six careers to their final standings, ending film and credits with the rivals held still by a test switch, 100% unlocked with the game's own cheat code and all 12 racers' films, timed freestyle, time trial, stunt practice, Versus race and freestyle to results, all 12 racers, 6 suits and every watercraft, every option, saves in every failure case, and one hour without a restart at 59.2 fps with no gap in the sound. No crash or hang. Not done: a career won 1st overall without the test switch, honest wins on the other 15 courses, and nobody has played it by hand yet, with a real controller and speakers.
 <!-- progress:end -->
 
 The numbers come from [`port/splashdown2/progress.json`](port/splashdown2/progress.json);
-`python scripts/sd2_progress.py` redraws the bar and this table.
+`python scripts/sd2_progress.py` redraws the bar and this list.
 
 ## What works today
 
@@ -48,7 +47,7 @@ The numbers come from [`port/splashdown2/progress.json`](port/splashdown2/progre
 ## What does not
 
 - The 53 vertex program modules are PC code that runs on the processor, not GPU shaders. 16 of them never started in any scene tried and are only checked with made-up input.
-- Nobody has played the port through by hand yet. Scripted runs cover every Arcade course, Training, Career to the credits and Versus; see the table for what they leave out.
+- Nobody has played the port through by hand yet. Scripted runs cover every Arcade course, Training, Career to the credits and Versus; see the list above for what they leave out.
 - Windows only so far. Only the US disc (SLUS-20686) is supported.
 
 ## Installing it with RecompLauncher
