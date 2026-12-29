@@ -1,0 +1,28 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Splashdown: Rides Gone Wild",
+  "wikidata": "Q7578394",
+  "system": "PS2",
+  "type": "recomp",
+  "original": {
+    "region": "USA",
+    "serial": "SLUS-20686",
+    "sha1": "56989c28083af8697a55ae3455ccb79e1ea08591",
+    "crc32": "d2789843",
+    "size": 1901985792
+  },
+  "project": "Splashdown: Rides Gone Wild, PC recompilation",
+  "status": "playable",
+  "targets": ["Windows"],
+  "toolchain": "ps2-native-recomp",
+  "approach": "Static recompilation of the PS2 program to C++, with the PS2 hardware replaced by PC code: Direct3D 11 renderer, sound, films, files, controller, saving",
+  "maintainers": [
+    { "name": "Djassie18698", "link": "https://github.com/Djassie18698" }
+  ],
+  "launchers": [{ "path": "recomplauncher.json", "format": "recomplauncher" }],
+  "help": [
+    "Playing it through by hand with a real controller and speakers, and reporting what breaks",
+    "Trying it on Intel graphics"
+  ],
+  "notes": "Public Windows builds are on the releases page. Arcade, Career, Training and Versus run at 60 fps in 16:9; sound, films, file loading, controller and saving are PC code. Checked with scripted runs up to the credits, not yet played through by hand. The README lists how far each part is. You need your own disc image; the repository holds no game data."
+}
