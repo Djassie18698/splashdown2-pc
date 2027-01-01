@@ -2605,6 +2605,9 @@ bool open_window(bool fullscreen) {
     g_beep_on = no_beep.empty() || no_beep == "0";
     g_pad_log = !pad_log.empty() && pad_log != "0";
     if (!script.empty()) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    // The window is counted in the screen's own pixels. Without this Windows tells a program a smaller screen when its scaling is above 100 %
+    // (a 4K screen at 150 % is 2560x1440 then) and stretches what it draws: full screen was never 4K there.
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return false;
@@ -2635,6 +2638,8 @@ bool open_window(bool fullscreen) {
     // The inner resolution: PS2_SCALE when it is set, else the 'scale' line of keys.ini (the quick menu writes it), else 1. It is read
     // when the graphics start (run_window, after this), so setting it here is in time.
     g_scale_locked = !ps2::os::env("PS2_SCALE").empty();
+    if (!g_scale_locked && g_keys.scale < 1)  // nobody chose: what the program starts with (port/<name>/release.cpp)
+        if (const std::string first = ps2::os::env("PS2_SCALE_DEFAULT"); !first.empty()) ps2::os::set_env("PS2_SCALE", first);
     if (!g_scale_locked && g_keys.scale >= 1) {
         ps2::os::set_env("PS2_SCALE", std::to_string(g_keys.scale));
         std::fprintf(stderr, "[video] resolution %dx from %s (scale = %d)\n", g_keys.scale, g_keys_path.c_str(), g_keys.scale);
@@ -2654,6 +2659,12 @@ bool open_window(bool fullscreen) {
         ps2::os::set_env("PS2_PACE", g_keys.pace);
         ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
     }
+    if (ps2::os::env("PS2_SCALE") == "auto" && ps2::os::env("PS2_GS") != "native") {
+        // a game's own renderer measures the card (gs.cpp, open_offered); for the others: as many lines as the screen has, 448 at a time
+        SDL_DisplayMode screen;
+        const int lines = SDL_GetDesktopDisplayMode(0, &screen) == 0 ? screen.h : 1080;
+        ps2::os::set_env("PS2_SCALE", std::to_string(std::clamp((lines + 447) / 448, 1, 6)));
+    }
     g_scale_now = std::clamp(std::atoi(ps2::os::env("PS2_SCALE").c_str()), 1, 4);
     g_scale_next = g_scale_now;
     ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
@@ -2670,7 +2681,18 @@ bool open_window(bool fullscreen) {
     if (hidden) flags |= SDL_WINDOW_HIDDEN;
     g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
     const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
-    g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ps2::g_options.widescreen ? 1280 : 960, 720, flags);
+    int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
+#ifdef _WIN32
+    float dpi = 96.0f;  // as large to the eye as at 100 %, as far as the screen has room
+    SDL_Rect room;
+    if (SDL_GetDisplayDPI(0, nullptr, &dpi, nullptr) == 0 && dpi > 96.0f && SDL_GetDisplayUsableBounds(0, &room) == 0) {
+        const double times = std::max(1.0, std::min({dpi / 96.0, room.w * 0.9 / width, room.h * 0.9 / height}));
+        width = static_cast<int>(width * times), height = static_cast<int>(height * times);
+    }
+#endif
+    int test_w = 0, test_h = 0;  // PS2_WINDOW_SIZE=<width>x<height>, for tests
+    if (std::sscanf(ps2::os::env("PS2_WINDOW_SIZE").c_str(), "%dx%d", &test_w, &test_h) == 2 && test_w > 0 && test_h > 0) width = test_w, height = test_h;
+    g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
     if (!g_window) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return false;
@@ -2859,6 +2881,14 @@ int run_window(const std::function<int()> &emulate) {
     g_other_renderer = ps2::gs::backend_on();
     if (g_other_renderer) g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());  // PS2_SCALE can say more than the painter's 4
     std::fprintf(stderr, "[window] %s\n", !g_gpu_present ? "presenting through SDL" : ps2::gs::backend_on() ? "presented by the other renderer" : "presenting through WebGPU");
+    {  // for a player's report: is the picture as large as the screen?
+        int w = 0, h = 0;
+        window_pixels(w, h);
+        SDL_DisplayMode screen{};
+        SDL_GetDesktopDisplayMode(std::max(SDL_GetWindowDisplayIndex(g_window), 0), &screen);
+        std::fprintf(stderr, "[window] %dx%d pixels%s on a screen of %dx%d; the game draws at %ux\n", w, h,
+                     SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN ? " (full screen)" : "", screen.w, screen.h, ps2::video_scale());
+    }
     if (g_other_renderer && ps2::gs::backend_automatic()) {  // said once, in the title bar, for as long as the start note
         g_notice_text = "No graphics chip for the classic renderer here: PCSX2's draws. F1 = menu";
         g_notice_until = SDL_GetTicks() + 30000;

@@ -34,7 +34,7 @@ On a weak graphics chip a pack costs speed even at 1x (a processor's own graphic
 
 | Setting | |
 | --- | --- |
-| `PS2_SCALE=1..6`, `auto` | 5x and 6x are for 4K displays (4K has 4.8 times the game's 448 lines). `auto` measures the card and does not go higher than the display needs, or 4x |
+| `PS2_SCALE=1..6`, `auto` | 5x and 6x are for 4K displays (4K has 4.8 times the game's 448 lines). `auto` measures the card and does not go higher than the display needs, or 4x. It is the default in the game's release |
 | a scale above the window | the picture is made smaller with a mean of all its points, which smooths edges: 4x or 6x in a 1080p window is anti-aliasing |
 | `PS2_LOD=console` | above 1x, smaller versions of textures come in as early as on the console (blurrier). Without it they come in when the higher resolution needs them. 1x is the same either way |
 | `PS2_ANISO=4`, `16` | walls, floors and water seen at a flat angle stay sharp. Not used for the display, menus and letters |

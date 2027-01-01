@@ -84,18 +84,11 @@
       "id": "scale",
       "label": "Resolution",
       "in": "args",
-      "help": "What the game draws at, in times the PlayStation 2's own resolution.",
+      "help": "What the game draws at, in times the PlayStation 2's own resolution. Automatic takes what your screen shows and your graphics card holds, or what you picked in the game (F1).",
       "choices": [
         {
-          "label": "3x (default)",
+          "label": "Automatic (default)",
           "args": []
-        },
-        {
-          "label": "Automatic",
-          "args": [
-            "--scale",
-            "auto"
-          ]
         },
         {
           "label": "1x, the console's own",
@@ -109,6 +102,13 @@
           "args": [
             "--scale",
             "2"
+          ]
+        },
+        {
+          "label": "3x",
+          "args": [
+            "--scale",
+            "3"
           ]
         },
         {
@@ -216,7 +216,7 @@
       "label": "Renderer",
       "in": "args",
       "advanced": true,
-      "help": "PCSX2's is the fallback when the picture is wrong. Automatic resolution works with the game's own only.",
+      "help": "PCSX2's is the fallback when the picture is wrong. Its automatic resolution goes by the screen alone.",
       "choices": [
         {
           "label": "The game's own",

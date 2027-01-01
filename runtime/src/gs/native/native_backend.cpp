@@ -35,6 +35,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <vector>
+#include <immintrin.h>
 
 extern const char kNativeHlsl[];
 
@@ -1205,13 +1206,22 @@ std::vector<u32> g_scratch;
 // Rows of a colour buffer that other colour buffers of the same pixel layout hold newer than graphics memory: page by page on the card,
 // without the way through memory. The other buffer keeps them (prepare_rows drops them there when this one is drawn into).
 // Returns the rows that still have to come from memory.
+// Whether pixels of `o` can come over on the card into `t`, a depth buffer of the ordered path (both are whole numbers there, all four bytes of
+// them right): the order of the pixels in a page is the same, or the one the look-up table turns into the other, both ways.
+inline bool into_depth(const Target &t, const Target &o) {
+    return g_ord && g_opt.moves && t.depth && t.layout == kZ32 && g_lut_srv && o.layout == (o.depth ? kZ32 : kC32) && (o.s == 1 || o.s == t.s) && !((t.bp ^ o.bp) & 31u);
+}
+
 // The buffer that holds the page at byte `at` newer than memory, for a colour buffer of pixel layout `layout`: another colour buffer of that
 // layout, or for 32-bit colour a 32-bit depth buffer whose four bytes are all on the card.
 Target *page_source(const Target *self, int layout, u32 at, u32 &x, u32 &y) {
     const u32 rh = half_layout(layout) ? 64 : 32;
     for (auto &o : g_targets) {
-        if (o.get() == self || !o->dirty || at < o->base() || (self && o->s != self->s && !o->depth)) continue;  // colour at another scale: through memory
-        if (o->depth ? !(layout == kC32 && o->layout == kZ32 && o->z32 && g_lut_srv) : o->layout != layout) continue;
+        if (o.get() == self || !o->dirty || at < o->base()) continue;
+        if (self && self->depth) {
+            if (!into_depth(*self, *o)) continue;
+        } else if (self && o->s != self->s && !o->depth) continue;  // colour at another scale: through memory
+        else if (o->depth ? !(layout == kC32 && o->layout == kZ32 && o->z32 && g_lut_srv) : o->layout != layout) continue;
         const u32 page = (at - o->base()) / 8192, orow = page / bwp(o->bw);
         if (orow >= o->rows() || !((o->dirty >> orow) & 1) || ((o->gone[orow] >> (page % bwp(o->bw))) & 1u)) continue;
         x = (page % bwp(o->bw)) * 64, y = orow * rh;
@@ -1234,20 +1244,25 @@ void move_page(Target &t, s32 r, u32 k, Target &from, u32 sx, u32 sy) {
     for_copy()->CopySubresourceRegion(t.tex, 0, dx * t.s, dy * t.s, 0, from.tex, 0, &box);
 }
 
-u64 move_rows(Target &t, u64 rows) {
-    if (t.depth || !g_opt.moves) return rows;
+// The pages [k0, k1) of the rows [r0, r1) from `o`, in one pass.
+void move_pages(Target &t, s32 r0, s32 r1, u32 k0, u32 k1, const Target &o) {
     const u32 rh = t.row_height(), bw = bwp(t.bw);
+    const float fw = static_cast<float>(t.w), fh = static_cast<float>(t.h);
+    const QuadConst qc{{-1.0f + 2.0f * static_cast<float>(k0 * 64) / fw, 1.0f - 2.0f * static_cast<float>(static_cast<u32>(r0) * rh) / fh, -1.0f + 2.0f * static_cast<float>(k1 * 64) / fw, 1.0f - 2.0f * static_cast<float>(static_cast<u32>(r1) * rh) / fh},
+                       {static_cast<float>((static_cast<s32>(t.base()) - static_cast<s32>(o.base())) / 8192), static_cast<float>(bw + 64 * bwp(o.bw)), static_cast<float>(t.s + 16 * o.s), o.depth != t.depth ? 1.0f : rh == 64 ? 2.0f : 0.0f}};
+    quad_pass(t.rtv, nullptr, t.w * t.s, t.h * t.s, g_ps_pages, o.srv, qc, g_blend_off, g_ds_off, g_lut_srv);
+    if (o.depth != t.depth) g_n.converted_pages += static_cast<u64>(r1 - r0) * (k1 - k0);
+}
+
+u64 move_rows(Target &t, u64 rows) {
+    if (!g_opt.moves || (t.depth && (!g_ord || t.layout != kZ32))) return rows;
+    const u32 bw = bwp(t.bw);
     u64 left = rows;
     Target *run_of = nullptr;
     s32 run_from = 0, run_to = 0;
     const auto send = [&] {
         if (!run_of) return;
-        const Target &o = *run_of;
-        const float fh = static_cast<float>(t.h);
-        const QuadConst qc{{-1.0f, 1.0f - 2.0f * static_cast<float>(static_cast<u32>(run_from) * rh) / fh, -1.0f + 2.0f * static_cast<float>(bw * 64) / static_cast<float>(t.w), 1.0f - 2.0f * static_cast<float>(static_cast<u32>(run_to) * rh) / fh},
-                           {static_cast<float>((static_cast<s32>(t.base()) - static_cast<s32>(o.base())) / 8192), static_cast<float>(bw + 64 * bwp(o.bw)), static_cast<float>(t.s + 16 * o.s), o.depth ? 1.0f : rh == 64 ? 2.0f : 0.0f}};
-        quad_pass(t.rtv, nullptr, t.w * t.s, t.h * t.s, g_ps_pages, o.srv, qc, g_blend_off, g_ds_off, g_lut_srv);
-        if (o.depth) g_n.converted_pages += static_cast<u64>(run_to - run_from) * bw;
+        move_pages(t, run_from, run_to, 0, bw, *run_of);
         run_of = nullptr;
     };
     for (s32 r = 0; r < 64; ++r) {
@@ -1272,7 +1287,10 @@ u64 move_rows(Target &t, u64 rows) {
             send();
             if (one) run_of = from[0].o, run_from = r, run_to = r + 1;
             else
-                for (u32 k = 0; k < bw; ++k) move_page(t, r, k, *from[k].o, from[k].x, from[k].y);
+                for (u32 k = 0; k < bw; ++k) {
+                    if (t.depth) move_pages(t, r, r + 1, k, k + 1, *from[k].o);
+                    else move_page(t, r, k, *from[k].o, from[k].x, from[k].y);
+                }
         }
         g_n.moved_rows++;
         t.have |= 1ull << r;
@@ -1448,7 +1466,7 @@ void prepare_rows(Target &t, u64 rows, u64 cover, bool writes) {
                     if (!mine || (mine & ~rows)) continue;
                     if (ra < t.base() + static_cast<u32>(__builtin_ctzll(mine)) * t.row_bytes() || rb > t.base() + static_cast<u32>(64 - __builtin_clzll(mine)) * t.row_bytes()) continue;
                     // held here means: written whole now, or the same pixel layout so that its pixels could come over on the card
-                    const bool same = g_opt.moves && !t.depth && (o->depth ? t.layout == kC32 && o->layout == kZ32 && o->z32 && g_lut_srv : t.layout == o->layout);
+                    const bool same = t.depth ? into_depth(t, *o) : g_opt.moves && (o->depth ? t.layout == kC32 && o->layout == kZ32 && o->z32 && g_lut_srv : t.layout == o->layout);
                     if (!(mine & ~cover) ? g_opt.dead || same : same) dead |= 1ull << r;
                 }
                 g_n.dead_rows += static_cast<u64>(__builtin_popcountll(dead));
@@ -1470,7 +1488,7 @@ void prepare_rows(Target &t, u64 rows, u64 cover, bool writes) {
                             const u64 mine = rows_touching(t, pa, pa + 8192);
                             if (!(mine & rows) || ((o->gone[r] >> k) & 1u)) continue;  // not in what is written now, or gone before
                             if (pa < a || pa + 8192 > b) { ok = false; break; }
-                            const bool same = g_opt.moves && !t.depth && (o->depth ? t.layout == kC32 && o->layout == kZ32 && o->z32 && g_lut_srv : t.layout == o->layout);
+                            const bool same = t.depth ? into_depth(t, *o) : g_opt.moves && (o->depth ? t.layout == kC32 && o->layout == kZ32 && o->z32 && g_lut_srv : t.layout == o->layout);
                             if ((mine & ~cover) && !same) ok = false;
                             gone |= 1u << k;
                         }
@@ -2190,12 +2208,30 @@ bool g_bounds_done = true, g_vbounds_done = true;  // triangles: the bounds are 
 void finish_bounds() {
     if (g_bounds_done) return;
     g_bounds_done = true;
-    float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
-    u32 amax = 0;
-    for (const GpuVertex &v : g_bv) {
-        x0 = std::min(x0, v.x), x1 = std::max(x1, v.x), y0 = std::min(y0, v.y), y1 = std::max(y1, v.y);
-        amax = std::max(amax, v.rgba >> 24);
+    // four vertices at a time: x and y of each in one register, and the colours (the largest has the largest alpha on top)
+    const GpuVertex *const v = g_bv.data();
+    const std::size_t n = g_bv.size();
+    const auto xy = [v](std::size_t k) { return _mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64 *>(&v[k].x)); };
+    const auto two = [v, &xy](std::size_t k) { return _mm_loadh_pi(xy(k), reinterpret_cast<const __m64 *>(&v[k + 1].x)); };
+    const auto rest = [v](std::size_t k) { return _mm_loadu_si128(reinterpret_cast<const __m128i *>(&v[k].t)); };  // t, q, rgba, fog
+    __m256 low = _mm256_set1_ps(1e30f), high = _mm256_set1_ps(-1e30f), low2 = low, high2 = high;
+    __m128i most = _mm_setzero_si128(), most2 = most;
+    std::size_t k = 0;
+    for (; k + 8 <= n; k += 8) {
+        const __m256 a = _mm256_insertf128_ps(_mm256_castps128_ps256(two(k)), two(k + 2), 1), b = _mm256_insertf128_ps(_mm256_castps128_ps256(two(k + 4)), two(k + 6), 1);
+        low = _mm256_min_ps(a, low), high = _mm256_max_ps(a, high), low2 = _mm256_min_ps(b, low2), high2 = _mm256_max_ps(b, high2);
+        most = _mm_max_epu32(most, _mm_max_epu32(_mm_max_epu32(rest(k), rest(k + 1)), _mm_max_epu32(rest(k + 2), rest(k + 3))));
+        most2 = _mm_max_epu32(most2, _mm_max_epu32(_mm_max_epu32(rest(k + 4), rest(k + 5)), _mm_max_epu32(rest(k + 6), rest(k + 7))));
     }
+    low = _mm256_min_ps(low, low2), high = _mm256_max_ps(high, high2);
+    __m128 lo = _mm_min_ps(_mm256_castps256_ps128(low), _mm256_extractf128_ps(low, 1)), hi = _mm_max_ps(_mm256_castps256_ps128(high), _mm256_extractf128_ps(high, 1));
+    lo = _mm_min_ps(lo, _mm_movehl_ps(lo, lo)), hi = _mm_max_ps(hi, _mm_movehl_ps(hi, hi));
+    most = _mm_max_epu32(most, most2);
+    for (; k < n; ++k) lo = _mm_min_ps(xy(k), lo), hi = _mm_max_ps(xy(k), hi), most = _mm_max_epu32(most, rest(k));
+    alignas(16) float l[4], h[4];
+    _mm_store_ps(l, lo), _mm_store_ps(h, hi);
+    const float x0 = l[0], y0 = l[1], x1 = h[0], y1 = h[1];
+    const u32 amax = static_cast<u32>(_mm_extract_epi32(most, 2)) >> 24;
     g_bx0 = std::min(g_bx0, x0), g_bx1 = std::max(g_bx1, x1), g_by0 = std::min(g_by0, y0), g_by1 = std::max(g_by1, y1);
     g_bamax = std::max(g_bamax, amax);
 }
@@ -2204,7 +2240,26 @@ void finish_vbounds() {
     if (g_vbounds_done) return;
     g_vbounds_done = true;
     float v0 = 1e30f, v1 = -1e30f;
-    for (const GpuVertex &v : g_bv) {
+    std::size_t k = 0;
+    const std::size_t n = g_bv.size();
+    if (n >= 8) {
+        __m256 low = _mm256_set1_ps(1e30f), high = _mm256_set1_ps(-1e30f);
+        const auto tq = [](std::size_t at) { return _mm_loadu_ps(&g_bv[at].t); };
+        for (; k + 8 <= n; k += 8) {
+            const __m256 a = _mm256_insertf128_ps(_mm256_castps128_ps256(tq(k)), tq(k + 4), 1), b = _mm256_insertf128_ps(_mm256_castps128_ps256(tq(k + 1)), tq(k + 5), 1);
+            const __m256 c = _mm256_insertf128_ps(_mm256_castps128_ps256(tq(k + 2)), tq(k + 6), 1), d = _mm256_insertf128_ps(_mm256_castps128_ps256(tq(k + 3)), tq(k + 7), 1);
+            const __m256 ab = _mm256_unpacklo_ps(a, b), cd = _mm256_unpacklo_ps(c, d);  // t t q q
+            __m256 q = _mm256_shuffle_ps(ab, cd, _MM_SHUFFLE(3, 2, 3, 2));
+            q = _mm256_blendv_ps(q, _mm256_set1_ps(1.0f), _mm256_cmp_ps(q, _mm256_setzero_ps(), _CMP_EQ_OQ));
+            const __m256 t = _mm256_div_ps(_mm256_shuffle_ps(ab, cd, _MM_SHUFFLE(1, 0, 1, 0)), q);
+            low = _mm256_min_ps(t, low), high = _mm256_max_ps(t, high);
+        }
+        alignas(32) float l[8], h[8];
+        _mm256_store_ps(l, low), _mm256_store_ps(h, high);
+        for (int i = 0; i < 8; ++i) v0 = std::min(v0, l[i]), v1 = std::max(v1, h[i]);
+    }
+    for (; k < n; ++k) {
+        const GpuVertex &v = g_bv[k];
         const float t = v.t / (v.q != 0.0f ? v.q : 1.0f);
         v0 = std::min(v0, t), v1 = std::max(v1, t);
     }
@@ -2757,8 +2812,17 @@ void add_to_group(const Context &c, u32 attr, Target *tc, Target *tz, const TexU
             if (g_group_tris.size() <= kAloneMost) g_group_tris.push_back(t);
         }
     }
-    for (u32 k = 2; k < n; k += 3) g_bv[k].fog = (g_bv[k].fog & 0xFFFFu) | (g_batch_at << 16);
-    std::memcpy(g_vb_map + g_vb_at, g_bv.data(), bytes);
+    // over to the card's memory in one go, each triangle's last vertex with the number of its batch
+    const __m256i number = _mm256_setr_epi32(0, 0, 0, 0, 0, 0, 0, static_cast<int>(g_batch_at << 16)), keep_fog = _mm256_setr_epi32(-1, -1, -1, -1, -1, -1, -1, 0xFFFF);
+    auto *to = reinterpret_cast<__m256i *>(g_vb_map + g_vb_at);
+    const auto *bv = reinterpret_cast<const __m256i *>(g_bv.data());
+    u32 done = 0;
+    for (; done + 2 < n; done += 3) {
+        _mm256_storeu_si256(to + done, _mm256_loadu_si256(bv + done));
+        _mm256_storeu_si256(to + done + 1, _mm256_loadu_si256(bv + done + 1));
+        _mm256_storeu_si256(to + done + 2, _mm256_or_si256(_mm256_and_si256(_mm256_loadu_si256(bv + done + 2), keep_fog), number));
+    }
+    for (; done < n; ++done) _mm256_storeu_si256(to + done, _mm256_loadu_si256(bv + done));
     g_vb_at += bytes, g.count += n;
 
     BatchConst q;
@@ -3558,50 +3622,69 @@ bool packed_triangles(const u8 *data, u32 n, bool xyzf) {
         g.rgba = v.rgba, g.fog = v.f;
         return g;
     };
-    GpuVertex cv[3];
-    int from[3] = {-1, -2, -3};  // where each queued vertex came from: a loop of the run, or -1 - k for g_q[k]
+    // A vertex of the run as a whole register, field for field what `made` gives (x and y are small whole numbers: times 1/16 is exact). Only
+    // real numbers go through the sums: z, the colour or a quadword's unused part would be denormal floats there, at ten times the time.
+    const __m128 off = _mm_setr_ps(ofx, ofy, 0, 0), sixteenth = _mm_setr_ps(0.0625f, 0.0625f, 0, 0), size = _mm_setr_ps(tw, th, 0, 0);
+    const __m128 still_st = tme ? _mm_setr_ps(fu, fv, 0, 0) : _mm_setzero_ps(), still_q = _mm_set_ss(1.0f);  // where they do not come with the vertex
+    const __m128i low16 = _mm_setr_epi32(0xFFFF, 0xFFFF, 0, 0), zf_bits = _mm_setr_epi32(0, 0, 0xFFFFFF, 0xFF), fog_all = _mm_set1_epi32(static_cast<int>(fog_now));
+    const __m128i colour = _mm_setr_epi8(-1, -1, -1, -1, -1, -1, -1, -1, 0, 4, 8, 12, -1, -1, -1, -1);
+    const bool moving = tme && !fst;
+    __m256 v0 = _mm256_setzero_ps(), v1 = v0, v2 = v0;     // the last three vertices
+    __m128 p0 = _mm_setzero_ps(), p1 = p0, p2 = p0;        // and their x and y
+    int from0 = 0, from1 = 0;                              // where the first two came from: a loop of the run, or -1 - k for g_q[k]
     int qn = g_qn;
-    for (int k = 0; k < qn; ++k) cv[k] = made(g_q[k]);
+    if (qn > 0) {
+        const GpuVertex g = made(g_q[0]);
+        v0 = _mm256_loadu_ps(&g.x), p0 = _mm_setr_ps(g.x, g.y, 0, 0), from0 = -1;
+    }
+    if (qn > 1) {
+        const GpuVertex g = made(g_q[1]);
+        v1 = _mm256_loadu_ps(&g.x), p1 = _mm_setr_ps(g.x, g.y, 0, 0), from1 = -2;
+    }
     bool first = true;
     for (u32 j = 0; j < n; ++j) {
-        u32 w[12];
-        std::memcpy(w, data + static_cast<std::size_t>(j) * 48, 48);
-        GpuVertex &g = cv[qn];
-        from[qn++] = static_cast<int>(j);
-        g.x = (static_cast<float>(static_cast<s32>(w[8] & 0xFFFFu)) - ofx) / 16.0f, g.y = (static_cast<float>(static_cast<s32>(w[9] & 0xFFFFu)) - ofy) / 16.0f;
-        g.z = xyzf ? (w[10] >> 4) & 0xFFFFFFu : w[10];
-        if (!tme) g.s = 0.0f, g.t = 0.0f, g.q = 1.0f;
-        else if (fst) g.s = fu, g.t = fv, g.q = 1.0f;
-        else {
-            float s, t;
-            std::memcpy(&s, &w[0], 4), std::memcpy(&t, &w[1], 4), std::memcpy(&g.q, &w[2], 4);
-            g.s = s * tw, g.t = t * th;
+        const u8 *const p = data + static_cast<std::size_t>(j) * 48;
+        const __m128i pos = _mm_loadu_si128(reinterpret_cast<const __m128i *>(p + 32));
+        p2 = _mm_mul_ps(_mm_sub_ps(_mm_cvtepi32_ps(_mm_and_si128(pos, low16)), off), sixteenth);
+        const __m128 zf = _mm_castsi128_ps(xyzf ? _mm_and_si128(_mm_srli_epi32(pos, 4), zf_bits) : _mm_blend_epi32(pos, fog_all, 8));
+        const __m128 st = moving ? _mm_mul_ps(_mm_loadl_pi(_mm_setzero_ps(), reinterpret_cast<const __m64 *>(p)), size) : still_st;
+        const __m128 tq = _mm_insert_ps(_mm_movehdup_ps(st), moving ? _mm_load_ss(reinterpret_cast<const float *>(p + 8)) : still_q, 0x10);
+        const __m128 rgba = _mm_castsi128_ps(_mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i *>(p + 16)), colour));
+        const __m128 low = _mm_insert_ps(_mm_blend_ps(p2, zf, 4), st, 0x30), high = _mm_blend_ps(_mm_blend_ps(tq, rgba, 4), zf, 8);
+        v2 = _mm256_insertf128_ps(_mm256_castps128_ps256(low), high, 1);
+        if (qn < 2) {
+            if (qn == 0) v0 = v2, p0 = p2, from0 = static_cast<int>(j);
+            else v1 = v2, p1 = p2, from1 = static_cast<int>(j);
+            ++qn;
+            continue;
         }
-        g.rgba = (w[4] & 0xFFu) | ((w[5] & 0xFFu) << 8) | ((w[6] & 0xFFu) << 16) | ((w[7] & 0xFFu) << 24);
-        g.fog = xyzf ? (w[11] >> 4) & 0xFFu : fog_now;
-        if (qn < 3) continue;
-        if (!(w[11] & 0x8000u)) {
+        if (!(p[45] & 0x80u)) {
             if (first || g_bv.size() >= 180000) [[unlikely]] {
                 if (!g_bv.empty() && (g_bvpp != 3 || g_bsprite || g_bv.size() >= 180000)) flush_batch();
                 g_bvpp = 3, g_bsprite = false, first = false;
             }
-            if (const float area = (cv[1].x - cv[0].x) * (cv[2].y - cv[0].y) - (cv[2].x - cv[0].x) * (cv[1].y - cv[0].y); area != 0.0f) {
+            const __m128 d1 = _mm_sub_ps(p1, p0), d2 = _mm_sub_ps(p2, p0), m = _mm_mul_ps(d1, _mm_shuffle_ps(d2, d2, _MM_SHUFFLE(3, 2, 0, 1)));
+            if (const float area = _mm_cvtss_f32(_mm_sub_ss(m, _mm_movehdup_ps(m))); area != 0.0f) {
                 GpuVertex *o = g_bv.grow(3);
-                o[0] = cv[0], o[1] = cv[1], o[2] = cv[2];
-                if (!iip) o[0].rgba = o[1].rgba = cv[2].rgba;
-                put_area(o, area);
+                const float inv = 1.0f / area;  // put_area, before the vertices go out
+                u32 bits;
+                std::memcpy(&bits, &inv, 4);
+                const __m256i a0 = _mm256_insert_epi32(_mm256_setzero_si256(), static_cast<int>(bits << 16), 7), a1 = _mm256_insert_epi32(_mm256_setzero_si256(), static_cast<int>(bits & 0xFFFF0000u), 7);
+                const __m256 o0 = iip ? v0 : _mm256_blend_ps(v0, v2, 0x40), o1 = iip ? v1 : _mm256_blend_ps(v1, v2, 0x40);
+                _mm256_storeu_si256(reinterpret_cast<__m256i *>(&o[0]), _mm256_or_si256(_mm256_castps_si256(o0), a0));
+                _mm256_storeu_si256(reinterpret_cast<__m256i *>(&o[1]), _mm256_or_si256(_mm256_castps_si256(o1), a1));
+                _mm256_storeu_ps(&o[2].x, v2);
                 g_bounds_done = false, g_vbounds_done = !tme;
                 ++g_bprims;
             }
         }
-        switch (prim) {
-        case 4: cv[0] = cv[1], cv[1] = cv[2], from[0] = from[1], from[1] = from[2], qn = 2; break;
-        case 5: cv[1] = cv[2], from[1] = from[2], qn = 2; break;
-        default: qn = 0; break;
-        }
+        if (prim == 4) v0 = v1, p0 = p1, from0 = from1;
+        if (prim == 3) qn = 0;
+        else v1 = v2, p1 = p2, from1 = static_cast<int>(j);
     }
     // the registers and the vertex queue as the last loop leaves them
     const QueuedVertex old[3] = {g_q[0], g_q[1], g_q[2]};
+    const int from[2] = {from0, from1};
     for (int k = 0; k < qn; ++k) g_q[k] = from[k] < 0 ? old[-1 - from[k]] : queued(data + static_cast<std::size_t>(from[k]) * 48);
     g_qn = qn;
     const QueuedVertex last = queued(data + static_cast<std::size_t>(n - 1) * 48);

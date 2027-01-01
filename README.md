@@ -38,7 +38,7 @@ The numbers come from [`port/splashdown2/progress.json`](port/splashdown2/progre
 
 ## What works today
 
-- The whole game: Arcade, Career, Training, Versus in split screen, at 60 fps, 16:9, at three times the PS2's resolution by default and up to 6x (above 4K).
+- The whole game: Arcade, Career, Training, Versus in split screen, at 60 fps, 16:9, at the resolution your screen shows and your graphics card holds, up to 6x the PS2's (above 4K).
 - Button prompts follow the connected controller: A/B/X/Y with an Xbox pad, the PlayStation symbols otherwise.
 - Texture packs: PNGs in the `textures` folder of the game's data replace the game's textures ([docs/texture_packs.md](docs/texture_packs.md) tells how to make one from your own disc). No pack is included.
 - Sound, films, file loading, controller input and saving all run as PC code; the PS2's second processor has nothing left to do.

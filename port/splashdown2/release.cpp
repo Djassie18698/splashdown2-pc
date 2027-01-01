@@ -4,7 +4,7 @@
 //                                                  keeps it as game\disc.iso (a second name for the same file where the drive can, else
 //                                                  a copy; a .chd is unpacked). No window, no questions, "progress" lines.
 //   Splashdown.exe <disc image>                    the same, then the game (an image dropped on the program)
-//   Splashdown.exe [--scale 1..4 or auto] [--renderer native or pcsx2] [--windowed or --fullscreen] [ps2run's own arguments]   the game
+//   Splashdown.exe [--scale 1..6 or auto] [--renderer native or pcsx2] [--windowed or --fullscreen] [ps2run's own arguments]   the game
 //
 // Saves, keys.ini, logs and caches go to RECOMPLAUNCHER_DATA, or to the folder "data" next to the program without a launcher.
 // With a program file or --disc among the arguments the program is an ordinary ps2run.
@@ -268,7 +268,7 @@ bool ps2::release::begin(std::vector<std::string> &args, int &exit_code) {
         return true;
     }
     set_default("PS2_GS", "native");
-    set_default("PS2_SCALE", "3");
+    if (os::env("PS2_SCALE").empty()) set_default("PS2_SCALE_DEFAULT", "auto");  // a choice made in the game (F1, kept in keys.ini) comes before it
     set_default("PS2_WINDOW_TITLE", "Splashdown: Rides Gone Wild");
     set_default("PS2_NATIVE_SAVES", os::utf8(data / "saves"));
     set_default("PS2_GS_CACHE", os::utf8(data / "cache" / "gs-cache"));
